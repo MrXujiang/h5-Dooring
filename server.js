@@ -5,46 +5,69 @@ const koaBody = require("koa-body");
 const cors = require("koa2-cors");
 const logger = require("koa-logger");
 
-const app = new Koa();
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
 
-app.use(staticServer(resolve(__dirname, "./static")));
-app.use(koaBody());
-app.use(logger());
+function createApp() {
+  const app = new Koa();
+  const htmlByToken = new Map();
 
-// 设置跨域
-app.use(
-  cors({
-    origin: function(ctx) {
-      if (ctx.url.indexOf("/dooring") > -1) {
-        return "*"; // 允许来自所有域名请求
+  app.use(staticServer(resolve(__dirname, "./static")));
+  app.use(koaBody());
+  app.use(logger());
+
+  // The render token isolates one editor preview from every other client.
+  app.use(
+    cors({
+      origin: function(ctx) {
+        return ctx.url.indexOf("/dooring") > -1 ? "*" : "";
+      },
+      exposeHeaders: ["WWW-Authenticate", "Server-Authorization", "x-test-code"],
+      maxAge: 5,
+      credentials: false,
+      allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+      allowHeaders: [
+        "Content-Type",
+        "Authorization",
+        "Accept",
+        "x-requested-with",
+        "Content-Encoding",
+        "x-dooring-render-token"
+      ]
+    })
+  );
+
+  app.use(async ctx => {
+    if (ctx.path === "/dooring/render") {
+      const token = ctx.get("x-dooring-render-token");
+      if (!TOKEN_PATTERN.test(token)) {
+        ctx.status = 400;
+        ctx.body = "A valid x-dooring-render-token is required";
+        return;
       }
-      return "";
-    },
-    exposeHeaders: ["WWW-Authenticate", "Server-Authorization", "x-test-code"],
-    maxAge: 5, //  该字段可选，用来指定本次预检请求的有效期，单位为秒
-    credentials: true,
-    allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowHeaders: [
-      "Content-Type",
-      "Authorization",
-      "Accept",
-      "x-requested-with",
-      "Content-Encoding"
-    ]
-  })
-);
 
-let htmlStr = "";
+      htmlByToken.set(token, typeof ctx.request.body === "string" ? ctx.request.body : "");
+      ctx.body = "success";
+      return;
+    }
 
-app.use(async (ctx, next) => {
-  console.log(ctx.url);
-  if (ctx.url === "/dooring/render") {
-    htmlStr = ctx.request.body;
-    ctx.body = "success";
-  } else if (ctx.url.indexOf("/html") === 0) {
-    ctx.type = "html";
-    ctx.body = htmlStr;
-  }
-});
+    if (ctx.path === "/html") {
+      const token = ctx.query.token;
+      if (!TOKEN_PATTERN.test(token) || !htmlByToken.has(token)) {
+        ctx.status = 404;
+        ctx.body = "Preview not found";
+        return;
+      }
 
-app.listen(3000);
+      ctx.type = "html";
+      ctx.body = htmlByToken.get(token);
+    }
+  });
+
+  return app;
+}
+
+if (require.main === module) {
+  createApp().listen(3000);
+}
+
+module.exports = { createApp, TOKEN_PATTERN };
