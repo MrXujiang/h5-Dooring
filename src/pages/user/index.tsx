@@ -74,6 +74,16 @@ export default function CodeEditor() {
   const [htmlContent, setHtmlContent] = useState<string>(defaultHtml);
   const [cursorPosition, setCursorPosition] = useState<{ line: number; ch: number }>({ line: 1, ch: 1 });
   const [isUpdated, setIsUpdated] = useState<boolean>(false);
+  const [renderToken] = useState(() => {
+    const key = 'dooring-render-token';
+    const existing = window.localStorage.getItem(key);
+    if (existing) return existing;
+    const values = new Uint32Array(4);
+    window.crypto.getRandomValues(values);
+    const token = Array.from(values).join("-");
+    window.localStorage.setItem(key, token);
+    return token;
+  });
   const editorRef = useRef<CodeMirror.Editor | null>(null);
 
   // 获取窗口尺寸
@@ -99,6 +109,7 @@ export default function CodeEditor() {
         method: 'POST',
         headers: {
           'Content-Type': 'text/html;charset=utf-8',
+          'x-dooring-render-token': renderToken,
         },
         body: contentToSave,
       });
@@ -113,7 +124,7 @@ export default function CodeEditor() {
       console.error('保存失败:', error);
       message.error('保存失败，请稍后重试');
     }
-  }, [htmlContent]);
+  }, [htmlContent, renderToken]);
 
   /**
    * 下载HTML文件
@@ -294,7 +305,7 @@ export default function CodeEditor() {
         <div style={previewWrapStyle(phoneHeight)}>
           <iframe
             title="H5预览"
-            src={`${serverUrl}/html?flag=${isUpdated}`}
+            src={`${serverUrl}/html?token=${encodeURIComponent(renderToken)}&flag=${isUpdated}`}
             style={iframeStyle(iframeHeight)}
             sandbox="allow-same-origin allow-scripts"
             loading="lazy"

@@ -50,6 +50,16 @@ let html = `<!DOCTYPE html>
 
 export default function() {
   const [isUpdate, setUpdate] = useState(false);
+  const [renderToken] = useState(() => {
+    const key = "dooring-render-token";
+    const existing = window.localStorage.getItem(key);
+    if (existing) return existing;
+    const values = new Uint32Array(4);
+    window.crypto.getRandomValues(values);
+    const token = Array.from(values).join("-");
+    window.localStorage.setItem(key, token);
+    return token;
+  });
   const [cursor, setCursor] = useState<CodeMirror.Position>({ line: 1, ch: 1 });
   const [data, setData] = useState<{ data: string }>({ data: html });
   const handleChange = (
@@ -62,7 +72,11 @@ export default function() {
   const fetchPage = useMemo(() => {
     return (v?: string) => {
       let res = v ?? data.data;
-      fetch(`${serverUrl}/dooring/render`, { method: "POST", body: res }).then(
+      fetch(`${serverUrl}/dooring/render`, {
+        method: "POST",
+        headers: { "x-dooring-render-token": renderToken },
+        body: res
+      }).then(
         () => {
           html = res;
           message.success("已保存");
@@ -70,7 +84,7 @@ export default function() {
         }
       );
     };
-  }, [data]);
+  }, [data, renderToken]);
   const downLoadHtml = () => {
     var file = new File([data.data], `${Date.now()}.html`, {
       type: "text/html;charset=utf-8"
@@ -186,7 +200,7 @@ export default function() {
         >
           <iframe
             title="preview"
-            src={`${serverUrl}/html?flag=${isUpdate}`}
+            src={`${serverUrl}/html?token=${encodeURIComponent(renderToken)}&flag=${isUpdate}`}
             style={{
               width: "100%",
               height: `${iframeHeight}px`,
